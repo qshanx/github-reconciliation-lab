@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>采购对账练习</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;color:#182b26;background:#f4f6f1;font-synthesis:none;line-height:1.5}
+    *{box-sizing:border-box} body{margin:0} main{max-width:980px;margin:auto;padding:64px 28px 48px}
+    header{border-bottom:1px solid #cbd6ca;padding-bottom:22px;margin-bottom:26px} h1{font-size:clamp(2.3rem,6vw,4rem);line-height:1.1;letter-spacing:-.055em;margin:0 0 12px}
+    h2{font-size:1.08rem;margin:0 0 12px} p{margin:0;color:#4e635b} .muted{font-size:.9rem}
+    .controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:24px} label{display:grid;gap:6px;font-weight:650}
+    select,button{font:inherit;padding:10px 15px;border-radius:8px;border:1px solid #a7b9af;background:#fff;color:inherit;min-height:44px}
+    button{font-weight:700;background:#1e5543;color:#fff;border-color:#1e5543;cursor:pointer} button:hover{background:#113d30}
+    :focus-visible{outline:3px solid #a36814;outline-offset:3px}
+    .result{background:#fff;border:1px solid #d6dfd4;border-radius:14px;padding:22px;margin:0 0 22px}
+    .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:17px 0 20px}
+    .stat{background:#f1f5ef;border-radius:9px;padding:12px;min-width:0} .stat span{display:block;font-size:.82rem;color:#4e635b}
+    .stat strong{display:block;margin-top:2px;font-size:clamp(1.08rem,3vw,1.7rem);font-variant-numeric:tabular-nums}
+    .table-scroll{overflow-x:auto} table{border-collapse:collapse;width:100%;min-width:565px;font-size:.91rem}
+    th,td{text-align:left;border-bottom:1px solid #e1e7de;padding:10px 8px;white-space:nowrap} th{color:#4e635b;font-weight:650}
+    td.amount,th.amount{text-align:right;font-variant-numeric:tabular-nums} .issue{color:#8b340d;font-weight:700} .clean{color:#1e5543;font-weight:700}
+    .rule{margin-top:14px;font-size:.88rem} footer{font-size:.9rem;border-top:1px solid #cbd6ca;padding-top:14px}
+    a{color:#224d72;text-underline-offset:3px} [hidden]{display:none}
+    @media(max-width:530px){main{padding:34px 16px} .result{padding:16px} .stats{grid-template-columns:repeat(2,minmax(0,1fr))} .controls{align-items:stretch} label{flex:1}}
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>采购对账练习</h1>
+      <p>选一组虚拟付款流水，按订单编号核对原始单据和实付金额。</p>
+    </header>
+
+    <div class="controls">
+      <label for="batch">样例批次
+        <select id="batch">
+          <option value="A">A 组 · 付款有差异</option>
+          <option value="B">B 组 · 所有订单已付清</option>
+        </select>
+      </label>
+      <button id="run" type="button">开始核对</button>
+    </div>
+
+    <section class="result" aria-labelledby="source-title">
+      <h2 id="source-title">原始数据</h2>
+      <div class="table-scroll" tabindex="0" aria-label="原始订单与付款流水">
+        <table>
+          <thead><tr><th scope="col">订单号</th><th scope="col">商品</th><th class="amount" scope="col">订单金额</th><th scope="col">流水号</th><th class="amount" scope="col">实付金额</th></tr></thead>
+          <tbody id="sources"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="result" id="result" aria-labelledby="result-title" hidden>
+      <h2 id="result-title" role="status"></h2>
+      <div class="stats" id="stats"></div>
+      <div class="table-scroll" tabindex="0" aria-label="差异明细表">
+        <table id="differences">
+          <thead><tr><th scope="col">订单号</th><th scope="col">流水号</th><th class="amount" scope="col">订单金额</th><th class="amount" scope="col">实付金额</th><th class="amount" scope="col">差额</th><th scope="col">结果</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <p class="rule" id="rule"></p>
+    </section>
+
+    <footer><a href="https://github.com/qshanx/github-reconciliation-lab">查看模板仓库</a>　·　<a href="https://github.com/qshanx/github-reconciliation-lab/actions/workflows/reconcile.yml">在 Actions 生成 Excel</a></footer>
+  </main>
+  <script src="reconciliation.js"></script>
+  <script>
+    const picker = document.getElementById('batch');
+    const result = document.getElementById('result');
+    const money = cents => `¥${(cents / 100).toFixed(2)}`;
+    const amount = value => `<td class="amount">${value}</td>`;
+
+    function showSources() {
+      const payments = new Map(batches[picker.value].map(payment => [payment.orderId, payment]));
+      document.getElementById('sources').innerHTML = orders.map(order => {
+        const payment = payments.get(order.id);
+        return `<tr><td>${order.id}</td><td>${order.item}</td>${amount(money(order.cents))}<td>${payment?.ref ?? '—'}</td>${amount(payment ? money(payment.cents) : '—')}</tr>`;
+      }).join('');
+    }
+
+    function showResult() {
+      const report = reconcile(picker.value);
+      const differences = report.rows.filter(row => row.status !== '一致');
+      document.getElementById('result-title').textContent = differences.length
+        ? `${report.batch} 组发现 ${differences.length} 笔差异`
+        : `${report.batch} 组全部核对一致`;
+      document.getElementById('stats').innerHTML = [
+        ['采购订单', `${report.orderCount} 笔`],
+        ['付款流水', `${report.paymentCount} 笔`],
+        ['差异订单', `${report.mismatchCount} 笔`],
+        ['应付减实付', money(report.difference)],
+      ].map(([label, value]) => `<div class="stat"><span>${label}</span><strong>${value}</strong></div>`).join('');
+      document.getElementById('rows').innerHTML = differences.map(row =>
+        `<tr><td>${row.orderId}</td><td>${row.paymentRef ?? '—'}</td>${amount(money(row.expected))}${amount(row.paymentRef ? money(row.paid) : '—')}${amount(money(row.difference))}<td class="issue">${row.status}</td></tr>`
+      ).join('');
+      document.getElementById('differences').hidden = !differences.length;
+      document.getElementById('rule').textContent = `按订单号逐笔匹配。应付 ${money(report.expected)}，实付 ${money(report.paid)}。`;
+      result.hidden = false;
+    }
+
+    picker.addEventListener('change', () => {
+      showSources();
+      result.hidden = true;
+    });
+    document.getElementById('run').addEventListener('click', showResult);
+    showSources();
+  </script>
+</body>
+</html>

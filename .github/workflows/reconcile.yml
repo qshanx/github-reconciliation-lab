@@ -1,0 +1,38 @@
+name: 生成采购对账报告
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: 选择采购批次
+        type: choice
+        default: A
+        options:
+          - A
+          - B
+
+permissions:
+  contents: read
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: 安装 Excel 导出依赖
+        run: python -m pip install openpyxl==3.1.5
+      - name: 核对订单并生成报表
+        env:
+          BATCH: ${{ inputs.batch }}
+        run: python scripts/export_report.py "$BATCH" output
+      - uses: actions/upload-artifact@v6
+        with:
+          name: reconciliation-${{ inputs.batch }}
+          path: output/
+          if-no-files-found: error
